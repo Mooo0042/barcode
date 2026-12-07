@@ -151,9 +151,8 @@ if(!phone){
   $('#phv').classList.remove('hide');
   var lastT='',lastAt=0;
   function hit(t){
-    var n=Date.now();
-    if(t===lastT&&n-lastAt<2500){lastAt=n;return}
-    lastT=t;lastAt=n;
+    if(t===lastT)return;
+    lastT=t;
     try{ws.send(JSON.stringify({t:'code',v:t}))}catch(e){return}
     $('#last').textContent=t;
     if(navigator.vibrate)navigator.vibrate(80);
