@@ -51,7 +51,7 @@ const HTML = String.raw`<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Scan to Clipboard</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <style>
 :root{--bg:#f6f6f4;--fg:#1c1c1a;--card:#fff;--mut:#6b6b66;--acc:#2a6df4;--ok:#1a8a4a;--bd:#ddddd6;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#eeeeea;--card:#222220;--mut:#9a9a94;--acc:#6b9bff;--ok:#4cc27f;--bd:#383835;color-scheme:dark}}
@@ -91,7 +91,7 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut)}
 <div id="phv" class="hide">
   <div class="card">
     <div class="st" id="hst">Connecting…</div>
-    <div id="cam"></div>
+    <video id="cam" class="hide" playsinline muted style="width:100%;border-radius:10px;background:#000"></video>
     <button id="go">Start camera</button>
     <div id="last">–</div>
   </div>
@@ -150,20 +150,44 @@ if(!phone){
 }else{
   $('#phv').classList.remove('hide');
   var lastT='',lastAt=0;
-  $('#go').onclick=function(){
+  function hit(t){
+    var n=Date.now();
+    if(t===lastT&&n-lastAt<2500){lastAt=n;return}
+    lastT=t;lastAt=n;
+    try{ws.send(JSON.stringify({t:'code',v:t}))}catch(e){return}
+    $('#last').textContent=t;
+    if(navigator.vibrate)navigator.vibrate(80);
+  }
+  var cons={video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}};
+  $('#go').onclick=async function(){
     $('#go').classList.add('hide');
-    var sc=new Html5Qrcode('cam',{experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
-    sc.start({facingMode:'environment'},{fps:10},function(t){
-      var n=Date.now();
-      if(t===lastT&&n-lastAt<2500){lastAt=n;return}
-      lastT=t;lastAt=n;
-      try{ws.send(JSON.stringify({t:'code',v:t}))}catch(e){return}
-      $('#last').textContent=t;
-      if(navigator.vibrate)navigator.vibrate(80);
-    },function(){}).catch(function(e){
+    var v=$('#cam');v.classList.remove('hide');
+    try{
+      if('BarcodeDetector' in window){
+        // Chrome/Android: Google's own detector (ML Kit) built into the browser
+        var d=new BarcodeDetector({formats:await BarcodeDetector.getSupportedFormats()});
+        v.srcObject=await navigator.mediaDevices.getUserMedia(cons);
+        await v.play();
+        var busy=false;
+        setInterval(async function(){
+          if(busy||v.readyState<2)return;
+          busy=true;
+          try{var r=await d.detect(v);if(r.length)hit(r[0].rawValue)}catch(e){}
+          busy=false;
+        },120);
+      }else{
+        // Fallback (iOS Safari etc.): ZXing, the original Google barcode library
+        var Z=ZXing,h=new Map();
+        h.set(Z.DecodeHintType.TRY_HARDER,true);
+        var F=Z.BarcodeFormat;
+        h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[F.CODABAR,F.ITF,F.CODE_39,F.CODE_93,F.CODE_128,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.QR_CODE,F.DATA_MATRIX,F.PDF_417,F.AZTEC]);
+        var rd=new Z.BrowserMultiFormatReader(h,120);
+        rd.decodeFromConstraints(cons,v,function(r){if(r)hit(r.getText())});
+      }
+    }catch(e){
       $('#go').classList.remove('hide');
       $('#msg').textContent='Camera unavailable: '+e;
-    });
+    }
   };
 }
 </script></body></html>`;
